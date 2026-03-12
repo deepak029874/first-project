@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="dashboard-wrapper">
+  <!-- Top live cards -->
+  <div class="live-cards-row">
+    <div class="live-card">
+      <div class="card-label">{{ live_data.kwh.label }}</div>
+      <div class="card-value">{{ live_data.kwh.value }} <small>{{ live_data.kwh.unit }}</small></div>
+    </div>
+
+    <div class="live-card {% if live_data.amps.value == 'No Tag' %}faded{% endif %}">
+      <div class="card-label">{{ live_data.amps.label }}</div>
+      <div class="card-value">{{ live_data.amps.value }} <small>{{ live_data.amps.unit }}</small></div>
+    </div>
+
+    <div class="live-card {% if live_data.voltage.value == 'No Tag' %}faded{% endif %}">
+      <div class="card-label">{{ live_data.voltage.label }}</div>
+      <div class="card-value">{{ live_data.voltage.value }} <small>{{ live_data.voltage.unit }}</small></div>
+    </div>
+
+    <div class="live-card {% if live_data.tph.value == 'No Tag' %}faded{% endif %}">
+      <div class="card-label">{{ live_data.tph.label }}</div>
+      <div class="card-value">{{ live_data.tph.value }} {{ live_data.tph.unit }}</div>
+    </div>
+
+    <div class="live-card">
+      <div class="card-label">{{ live_data.totalizer.label }}</div>
+      <div class="card-value">{{ live_data.totalizer.value }} <small>{{ live_data.totalizer.unit }}</small></div>
+    </div>
+  </div>
+
+  <!-- Toggle left side -->
+  <div class="toggle-row">
+    <div class="toggle-group">
+      <button class="toggle-btn active" data-shift="current">Current Shift</button>
+      <button class="toggle-btn" data-shift="last">Last Completed Shift</button>
+    </div>
+  </div>
+
+
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="card-label">Production Distribution</div>
+      <div class="chart-area">
+        <canvas id="pieProduction"></canvas>
+      </div>
+      {% if shift_info.current.pie|length == 0 or shift_info.current.line_labels|length < 1 %}
+        <div class="no-data-overlay">Insufficient data in current shift</div>
+      {% endif %}
+    </div>
+
+    <div class="chart-card">
+      <div class="card-label">Shift Throughput Trend (Head Rice)</div>
+      <div class="chart-area">
+        <canvas id="lineThroughput"></canvas>
+      </div>
+      {% if shift_info.current.line_labels|length < 2 %}
+        <div class="no-data-overlay">Not enough points for trend (need ≥2 hours)</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Bottom cards - -->
+  <div class="bottom-cards-row">
+    <div class="bottom-card">
+      <div class="card-label">Overall Yield</div>
+      <div class="card-value good" id="yield-value">
+        {{ bottom_cards['current'].yield_pct }}%
+      </div>
+    </div>
+
+    <div class="bottom-card">
+      <div class="card-label">KWh Consumption</div>
+      <div class="card-value" id="kwh-consumption">
+        {{ bottom_cards['current'].kwh_consumption }} <small>kWh</small>
+      </div>
+    </div>
+
+    <div class="bottom-card">
+      <div class="card-label">kWh per Ton</div>
+      <div class="card-value">
+        <span id="kwh-per-ton">{{ bottom_cards['current'].kwh_per_ton }}</span>
+        <span id="kwh-arrow"></span>
+      </div>
+    </div>
+
+    <div class="bottom-card alert">
+      <div class="card-label">Motor Fault Counts</div>
+      <div class="card-value bad" id="motor-fault-total">
+        {{ bottom_cards['current'].motor_total_faults }}
+      </div>
+    </div>
+
+    <div class="bottom-card alert">
+      <div class="card-label">Motor Most Faults</div>
+      <div class="card-value" id="most-fault-motor">
+        {{ bottom_cards['current'].motor_most }}
+      </div>
+      <div class="fault-detail" id="most-fault-count">
+        ({{ bottom_cards['current'].motor_most_count }} faults)
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .dashboard-wrapper {
+    min-height: calc(100vh - 70px);
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 0.8rem 1.2rem;
+  }
+
+  /* Top live cards */
+  .live-cards-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    background: #0f172a;
+    border-radius: 8px;
+    padding: 0.8rem 1rem;
+  }
+
+  .live-card {
+    flex: 1;
+    min-width: 100px;
+    padding: 0.6rem 0.4rem;
+    text-align: center;
+    background: var(--card);
+    border-radius: 8px;
+  }
+
+  .live-card.faded { opacity: 0.65; }
+
+  .card-label {
+    font-size: clamp(0.75rem, 2vw, 0.85rem);
+    color: var(--gray);
+    margin-bottom: 0.3rem;
+  }
+
+  .card-value {
+    font-size: clamp(1.1rem, 4vw, 1.45rem);
+    font-weight: 700;
+  }
+
+  /* Toggle left side */
+  .toggle-row {
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .toggle-group {
+    background: #0f172a;
+    border-radius: 999px;
+    padding: 0.3rem;
+  }
+
+  .toggle-btn {
+    padding: 0.45rem 1rem;
+    font-size: 0.88rem;
+    border-radius: 999px;
+  }
+
+  .toggle-btn.active {
+    background: var(--accent);
+    color: white;
+  }
+
+  /* Charts -  -->*/
+  .charts-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    flex: 1;
+  }
+
+  .chart-card {
+    flex: 1;
+    background: var(--card);
+    border-radius: 8px;
+    padding: 0.8rem;
+  }
+
+  .chart-area {
+    height: 260px;
+    position: relative;
+  }
+
+  .no-data-overlay {
+    font-size: 0.95rem;
+    padding: 0.8rem;
+  }
+
+  /* Bottom cards - same as top cards style -->*/
+  .bottom-cards-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .bottom-card {
+    flex: 1;
+    min-width: 90px;           
+    padding: 0.6rem 0.4rem;
+    text-align: center;
+    background: var(--card);
+    border-radius: 8px;
+  }
+
+  .bottom-card.alert {
+    background: rgba(239,68,68,0.08);
+    border: 1px solid rgba(239,68,68,0.3);
+  }
+
+  .card-value {
+    font-size: clamp(1.1rem, 4vw, 1.45rem);
+    font-weight: 700;
+  }
+
+  .fault-detail {
+    font-size: 0.85rem;
+    color: #fecaca;
+  }
+
+
+  @media (min-width: 768px) {
+    .dashboard-wrapper {
+      padding: 1rem 1.5rem;
+      gap: 1rem;
+    }
+
+    .live-cards-row,
+    .bottom-cards-row {
+      flex-wrap: nowrap;
+    }
+
+    .charts-row {
+      flex-direction: row;
+      gap: 1.2rem;
+    }
+
+    .chart-card {
+      flex: 1;                       
+    }
+
+    .chart-area {
+      height: 270px;    }        
+    
+
+    .card-value {
+      font-size: 1.6rem;
+    }
+
+    .bottom-card {
+      min-width: 120px;          
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .dashboard-wrapper {
+      padding: 1.2rem 2rem;
+    }
+
+    .chart-area {
+      height: 270px;
+    }
+  }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Your original script - unchanged
+const shiftData = {
+  current: {{ shift_info.current | tojson }},
+  last:    {{ shift_info.last    | tojson }}
+};
+
+const bottomData = {
+  current: {{ bottom_cards['current'] | tojson }},
+  last:    {{ bottom_cards['last']    | tojson }}
+};
+
+let pieChart, lineChart;
+
+const pieColors = ['#22c55e', '#eab308', '#ef4444', '#f97316'];
+
+function safeUpdate(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = value;
+}
+
+function updateArrow(value) {
+  const el = document.getElementById('kwh-arrow');
+  if (el) {
+    if (value < 40) {
+      el.textContent = '↓';
+      el.style.color = 'var(--green)';
+    } else {
+      el.textContent = '↑';
+      el.style.color = 'var(--red)';
+    }
+  }
+}
+
+function updateChartsAndCards(shiftKey = 'current') {
+  const chart = shiftData[shiftKey];
+  const cards = bottomData[shiftKey];
+
+  safeUpdate('shift-time', chart.time_str || '—');
+
+  if (pieChart) pieChart.destroy();
+  pieChart = new Chart(document.getElementById('pieProduction'), {
+    type: 'pie',
+    data: {
+      labels: chart.pie_labels || ['Head Rice', 'Brown Rice', 'Husk', 'Broken + Bran'],
+      datasets: [{
+        data: chart.pie || [0,0,0,0],
+        backgroundColor: pieColors,
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 11 } } },
+        tooltip: { callbacks: { label: ctx => `${ctx.label}: ${ctx.raw.toFixed(2)} Tons` } }
+      }
+    }
+  });
+
+  if (lineChart) lineChart.destroy();
+  lineChart = new Chart(document.getElementById('lineThroughput'), {
+    type: 'line',
+    data: {
+      labels: chart.line_labels || [],
+      datasets: [{
+        label: 'Head Rice (Tons)',
+        data: chart.line_data || [],
+        borderColor: '#22c55e',
+        backgroundColor: 'rgba(34,197,94,0.15)',
+        tension: 0.2,
+        fill: true,
+        pointRadius: 5,
+        pointHoverRadius: 8,
+        borderWidth: 3
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: 'Tons' } },
+        x: { title: { display: true, text: 'Hour' } }
+      },
+      plugins: { legend: { display: false } },
+      elements: {
+        line: { borderWidth: 3 },
+        point: { radius: 5 }
+      }
+    }
+  });
+
+  safeUpdate('yield-value', cards.yield_pct + '%');
+  safeUpdate('kwh-consumption', cards.kwh_consumption);
+  safeUpdate('kwh-per-ton', cards.kwh_per_ton);
+  updateArrow(cards.kwh_per_ton);
+  safeUpdate('motor-fault-total', cards.motor_total_faults);
+  safeUpdate('most-fault-motor', cards.motor_most);
+  safeUpdate('most-fault-count', '(' + cards.motor_most_count + ' faults)');
+}
+
+document.querySelectorAll('[data-shift]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-shift]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    updateChartsAndCards(btn.dataset.shift);
+  });
+});
+
+updateChartsAndCards('current');
+</script>
+{% endblock %}
+

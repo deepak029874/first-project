@@ -1,0 +1,363 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="container" style="padding: 0.5rem 0.8rem; margin-top: 0;">
+
+  <!-- Filter Section -->
+  <div class="card" style="margin-bottom: 1.2rem; padding: 1rem 1.2rem;">
+    <div class="filter-container">
+
+      <select id="viewMode" class="filter-select">
+        <option value="single">Single Date / Shift</option>
+        <option value="range" selected>Date Range</option>
+      </select>
+
+      <div id="singleDateGroup" class="date-group" style="display: none;">
+        <input type="date" id="singleDate" value="2026-03-09" class="date-input"/>
+        <select id="shiftType" class="shift-select">
+          <option value="day">Day Shift (08:00–19:59)</option>
+          <option value="night">Night Shift (20:00–07:59)</option>
+        </select>
+      </div>
+
+      <div id="rangeDateGroup" class="date-group" style="display: flex;">
+        <input type="date" id="startDate" class="date-input"/>
+        <span class="date-separator">to</span>
+        <input type="date" id="endDate" class="date-input"/>
+      </div>
+
+      <button id="viewBtn" class="view-button">View Data</button>
+
+    </div>
+  </div>
+
+  <!-- Yield Cards -->
+  <div id="yieldCards" class="yield-grid">
+    <!-- Dynamically filled -->
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-grid">
+
+    <div class="card chart-card">
+      <div class="card-label" id="barTitle">Paddy & Head Rice Comparison</div>
+      <div class="chart-wrapper">
+        <canvas id="barYield"></canvas>
+      </div>
+      <div id="barLoading" class="loading-overlay">Loading data...</div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-label" id="lineTitle">Yield % Trend</div>
+      <div class="chart-wrapper">
+        <canvas id="lineYield"></canvas>
+      </div>
+      <div id="lineLoading" class="loading-overlay">Loading data...</div>
+    </div>
+
+  </div>
+
+</div>
+
+<style>
+  /* ── Filter Section ── */
+  .filter-container {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    align-items: stretch;
+  }
+
+  .filter-select,
+  .date-input,
+  .shift-select,
+  .view-button {
+    padding: 0.75rem 1rem;
+    font-size: 0.97rem;
+    border: none;
+    border-radius: 6px;
+    background: #1e293b;
+    color: white;
+    min-height: 44px;  
+                 /* good touch target */
+  }
+
+  .date-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    align-items: center;
+  }
+
+  .date-input {
+    flex: 1 1 140px;
+    min-width: 140px;
+  }
+
+  .date-separator {
+    color: var(--gray);
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+
+  .view-button {
+    background: var(--accent);
+    color: #0a1428;
+    font-weight: bold;
+    cursor: pointer;
+    align-self: flex-start;
+    padding: 0.8rem 1.5rem;
+  }
+
+  /* ── Yield Cards ── */
+  .yield-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.4rem;
+  }
+
+  /* ── Charts ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.4rem;
+  }
+
+  .chart-card {
+    padding: 1rem;
+    position: relative;
+  }
+
+  .card-label {
+    margin-bottom: 0.9rem;
+    font-size: 1.15rem;
+  }
+
+  .chart-wrapper {
+    height: 340px;
+    position: relative;
+  }
+
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10,20,40,0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    font-size: 1.1rem;
+    z-index: 5;
+  }
+
+  /* ── Responsive Adjustments ── */
+  @media (min-width: 520px) {
+    .filter-container {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0.9rem;
+    }
+
+    .view-button {
+      align-self: center;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .container {
+      padding: 0.8rem 1.5rem;
+    }
+
+    .yield-grid {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1.2rem;
+    }
+
+    .chart-wrapper {
+      height: 380px;
+    }
+
+    .card-label {
+      font-size: 1.25rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .charts-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .filter-container {
+      gap: 1.2rem;
+    }
+  }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Your original JavaScript remains unchanged — no logic modified
+// =====================================================================
+
+document.getElementById('viewMode').addEventListener('change', (e) => {
+  const mode = e.target.value;
+  document.getElementById('singleDateGroup').style.display = mode === 'single' ? 'flex' : 'none';
+  document.getElementById('rangeDateGroup').style.display = mode === 'range' ? 'flex' : 'none';
+  
+  document.getElementById('barTitle').textContent = mode === 'single' ? 'Hourly Paddy & Head Rice' : 'Daily Paddy & Head Rice';
+  document.getElementById('lineTitle').textContent = mode === 'single' ? 'Hourly Yield % Trend' : 'Daily Yield % Trend';
+});
+
+let barChart, lineChart;
+
+function initCharts() {
+  barChart = new Chart(document.getElementById('barYield'), {
+    type: 'bar',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: 'Paddy Consumed (Tons)' } },
+        y1: {
+          position: 'right',
+          beginAtZero: true,
+          title: { display: true, text: 'Head Rice Consumed (Tons)' },
+          grid: { drawOnChartArea: false }
+        },
+        x: { title: { display: true, text: 'Time / Date' } }
+      },
+      plugins: { legend: { position: 'top' } }
+    }
+  });
+
+  lineChart = new Chart(document.getElementById('lineYield'), {
+    type: 'line',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, max: 100, title: { display: true, text: 'Yield %' } },
+        x: { title: { display: true, text: 'Time / Date' } }
+      },
+      plugins: { legend: { display: false } }
+    }
+  });
+}
+
+function renderYieldCards(cards) {
+  const container = document.getElementById('yieldCards');
+  container.innerHTML = '';
+
+  const cardData = [
+    { title: 'Paddy Consumed', value: cards.paddy_delta?.toFixed(2) || '0.00', unit: 'Tons', color: '#00d4ff' },
+    { title: 'Head Rice Consumed', value: cards.head_rice_delta?.toFixed(2) || '0.00', unit: 'Tons', color: '#22c55e' },
+    { title: 'Yield %', value: cards.yield_pct?.toFixed(1) || '0.0', unit: '%', color: '#eab308' },
+    { title: 'KWh Consumed', value: cards.kwh_delta?.toFixed(1) || '0.0', unit: 'kWh', color: '#ef4444' }
+  ];
+
+  cardData.forEach(card => {
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.style.textAlign = 'center';
+    div.innerHTML = `
+      <div class="card-label" style="margin-bottom: 0.5rem;">${card.title}</div>
+      <div style="font-size: 1.8rem; font-weight: bold; color: ${card.color};">
+        ${card.value} <small>${card.unit}</small>
+      </div>
+    `;
+    container.appendChild(div);
+  });
+}
+
+async function loadData(autoLoad = false) {
+  const mode = document.getElementById('viewMode').value;
+  let payload = { mode };
+
+  if (mode === 'single') {
+    payload.single_date = document.getElementById('singleDate').value;
+    payload.shift = document.getElementById('shiftType').value;
+  } else {
+    payload.start_date = document.getElementById('startDate').value;
+    payload.end_date   = document.getElementById('endDate').value;
+  }
+
+  console.log('Sending payload to backend:', payload);
+
+  if (autoLoad && mode === 'range' && (!payload.start_date || !payload.end_date)) {
+    console.warn('Auto-load skipped: dates not set yet');
+    return;
+  }
+
+  document.getElementById('barLoading').style.display = 'flex';
+  document.getElementById('lineLoading').style.display = 'flex';
+
+  try {
+    const res = await fetch('/historical-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+      const errorText = await res.text();
+      throw new Error(`HTTP ${res.status}: ${errorText}`);
+    }
+
+    const result = await res.json();
+
+    if (result.error) {
+      if (!autoLoad) alert('Error: ' + result.error);
+      return;
+    }
+
+    renderYieldCards(result.cards || {});
+
+    if (result.bar && result.bar.labels) {
+      barChart.data.labels = result.bar.labels;
+      barChart.data.datasets = [
+        { label: 'Paddy Consumed (Tons)', data: result.bar.paddy_delta || [], backgroundColor: 'rgba(0, 212, 255, 0.6)', borderColor: '#00d4ff', yAxisID: 'y', type: 'bar' },
+        { label: 'Head Rice Consumed (Tons)', data: result.bar.head_rice_delta || [], borderColor: '#22c55e', backgroundColor: 'rgba(34, 197, 94, 0.2)', yAxisID: 'y1', type: 'line', fill: true, tension: 0.2 }
+      ];
+      barChart.update();
+    }
+
+    if (result.line && result.line.labels) {
+      lineChart.data.labels = result.line.labels;
+      lineChart.data.datasets = [{
+        label: 'Yield %', data: result.line.yield_pct || [], borderColor: '#eab308', backgroundColor: 'rgba(234, 179, 8, 0.2)', fill: true, tension: 0.3, pointRadius: 4
+      }];
+      lineChart.update();
+    }
+
+  } catch (err) {
+    console.error('Load error:', err);
+    if (!autoLoad) alert('Failed to load data');
+  } finally {
+    document.getElementById('barLoading').style.display = 'none';
+    document.getElementById('lineLoading').style.display = 'none';
+  }
+}
+
+document.getElementById('viewBtn').addEventListener('click', () => loadData());
+initCharts();
+
+document.addEventListener('DOMContentLoaded', () => {
+  const today = new Date().toISOString().split('T')[0];
+  const last7 = new Date();
+  last7.setDate(last7.getDate() - 7);
+  const last7Str = last7.toISOString().split('T')[0];
+
+  document.getElementById('startDate').value = last7Str;
+  document.getElementById('endDate').value = today;
+
+  loadData(true);
+});
+</script>
+{% endblock %}

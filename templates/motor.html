@@ -1,0 +1,467 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="container" style="padding: 0.8rem 1rem; max-width: 1480px; margin: 0 auto;">
+
+  <!-- Date Range Filter -->
+  <div class="card filter-card" style="margin-bottom: 1.2rem; padding: 1rem 1.2rem;">
+    <div class="filter-row">
+      <div class="filter-label">From:</div>
+      <input type="date" id="startDate" value="2026-02-08" class="date-input"/>
+      <div class="filter-label">To:</div>
+      <input type="date" id="endDate" value="2026-03-09" class="date-input"/>
+      <button id="applyFilter" class="apply-btn">Apply Filter</button>
+    </div>
+  </div>
+
+  <!-- Fault Pareto Chart -->
+  <div class="card chart-card" style="margin-bottom: 1.5rem; position: relative;">
+    <div class="card-label">Fault Pareto Chart (Top 20 Motors by Count)</div>
+    <div class="chart-wrapper">
+      <canvas id="paretoFaults"></canvas>
+    </div>
+    <div id="paretoLoading" class="loading-overlay">Loading fault data...</div>
+  </div>
+
+  <!-- Motor Performance Table -->
+  <div class="card table-card">
+    <div class="card-label" style="margin-bottom: 1rem;">Motor Performance Summary</div>
+
+    <div class="table-wrapper">
+      <table id="motorTable" class="motor-table">
+        <thead>
+          <tr>
+            <th class="fixed-col sr-col">Sr.No</th>
+            <th class="fixed-col motor-col">Motor Name</th>
+            <th>Utilization %</th>
+            <th>MTBF (hrs)</th>
+            <th>Start/Stop</th>
+            <th>Fault Count</th>
+            <th>Running Hours</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="tableLoading" class="loading-text">Loading motor performance data...</div>
+
+    <!-- Pagination -->
+    <div class="pagination">
+      <button id="prevPage" class="page-btn" disabled>Previous</button>
+      <span id="pageInfo" class="page-info">Page 1 of 1</span>
+      <button id="nextPage" class="page-btn" disabled>Next</button>
+    </div>
+  </div>
+
+</div>
+
+<style>
+  /* ── Shared card styling ── */
+  .card {
+    background: var(--card);
+    border-radius: 10px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  }
+
+  .card-label {
+    font-size: 1.15rem;
+    
+    color: var(--accent);
+    margin-bottom: 0.8rem;
+  }
+
+  /* ── Filter  ── */
+  .filter-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .filter-label {
+    color: var(--text);
+    font-weight: 500;
+    font-size: 0.95rem;
+  }
+
+  .date-input {
+    padding: 0.7rem;
+    background: #1e293b;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    min-height: 44px;
+  }
+
+  .apply-btn {
+    padding: 0.75rem 1.6rem;
+    background: var(--accent);
+    color: #0a1428;
+    border: none;
+    💡
+    
+    
+    border-radius: 8px;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 0.97rem;
+    min-height: 44px;
+    align-self: flex-start;
+  }
+
+  /* ── Chart ── */
+  .chart-wrapper {
+    position: relative;
+    height: 360px;
+  }
+
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10,20,40,0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    font-size: 1.1rem;
+    border-radius: 8px;
+    z-index: 5;
+  }
+
+  /* ── Table with fixed columns (sirf yahin change kiya) ── */
+  .table-wrapper {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .motor-table {
+    width: 100%;
+    min-width: 820px;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+
+  .motor-table th,
+  .motor-table td {
+    padding: 0.75rem 0.9rem;
+    text-align: center;
+    border-bottom: 1px solid #334155;
+  }
+
+  .motor-table th {
+    background: #0f172a;
+    color: var(--accent);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Fixed columns - mobile only, kam space */
+  .fixed-col {
+    position: sticky;
+    background: #0f172a;
+    z-index: 3;
+  }
+
+  .sr-col {
+    left: 0;
+    min-width: 48px;
+    width: 48px;
+    z-index: 4;
+  }
+
+  .motor-col {
+    left: 48px;
+    min-width: 135px;
+    width: 135px;
+    text-align: left;
+    z-index: 3;
+  }
+
+  /* Body cells sticky */
+  .motor-table tbody td:nth-child(1) {
+    position: sticky;
+    left: 0;
+    background: var(--card);
+    z-index: 2;
+    min-width: 48px;
+  }
+
+  .motor-table tbody td:nth-child(2) {
+    position: sticky;
+    left: 48px;
+    background: var(--card);
+    z-index: 1;
+    min-width: 135px;
+    text-align: left;
+  }
+
+  /* Desktop pe sticky effect hata diya */
+  @media (min-width: 768px) {
+    .fixed-col,
+    .motor-table tbody td:nth-child(1),
+    .motor-table tbody td:nth-child(2) {
+      position: static !important;
+      background: inherit;
+      box-shadow: none;
+      z-index: auto;
+    }
+  }
+
+  .loading-text {
+    text-align: center;
+    color: var(--gray);
+    padding: 3rem 0;
+    font-size: 1.05rem;
+  }
+
+  /* Pagination aur baaki styles bilkul pehle jaise */
+  .pagination {
+    margin-top: 1.4rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+  }
+
+  .page-btn {
+    padding: 0.65rem 1.3rem;
+    background: #334155;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    min-width: 100px;
+  }
+
+  .page-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .page-info {
+    color: var(--gray);
+    font-size: 1.05rem;
+    min-width: 120px;
+    text-align: center;
+  }
+
+  @media (min-width: 520px) {
+    .filter-row {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+    }
+    .apply-btn {
+      align-self: center;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .container {
+      padding: 1rem 1.5rem;
+    }
+    .chart-wrapper {
+      height: 420px;
+    }
+    .card-label {
+      font-size: 1.25rem;
+    }
+    .motor-table {
+      font-size: 0.97rem;
+    }
+    .motor-table th,
+    .motor-table td {
+      padding: 0.9rem 1.1rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .container {
+      padding: 1.5rem 2rem;
+    }
+    .chart-wrapper {
+      height: 480px;
+    }
+  }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Your original script - bilkul same rakha hai
+let currentPage = 1;
+const rowsPerPage = 10;
+let allMotorRows = [];
+
+let paretoChart;
+
+function renderPareto(labels, counts, cumulative) {
+  if (paretoChart) paretoChart.destroy();
+
+  paretoChart = new Chart(document.getElementById('paretoFaults'), {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Fault Count',
+          data: counts,
+          backgroundColor: [
+            '#ef4444', '#f97316', '#fb923c', '#fbbf24', '#fcd34d',
+            '#fde68a', '#d1d5db', '#cbd5e1', '#94a3b8', '#64748b',
+            '#475569', '#334155', '#1e293b', '#0f172a', '#020617',
+            '#991b1b', '#b45309', '#c2410c', '#a16207', '#854d0e'
+          ],
+          borderWidth: 1
+        },
+        {
+          type: 'line',
+          label: 'Cumulative %',
+          data: cumulative,
+          borderColor: '#00d4ff',
+          borderWidth: 3,
+          pointRadius: 5,
+          pointBackgroundColor: '#00d4ff',
+          fill: false,
+          yAxisID: 'y2',
+          tension: 0.2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: 'Number of Faults' } },
+        y2: {
+          position: 'right',
+          beginAtZero: true,
+          max: 100,
+          title: { display: true, text: 'Cumulative %' },
+          grid: { drawOnChartArea: false }
+        }
+      },
+      plugins: { legend: { position: 'top' } }
+    }
+  });
+}
+
+function renderTablePage(page) {
+  const tbody = document.getElementById('tableBody');
+  tbody.innerHTML = '';
+
+  const start = (page - 1) * rowsPerPage;
+  const end = start + rowsPerPage;
+  const pageRows = allMotorRows.slice(start, end);
+
+  pageRows.forEach(row => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="color: var(--text);">${row.sr_no}</td>
+      <td style="color: var(--text);">${row.motor}</td>
+      <td style="color: ${row.util_color};">${row.util_pct}%</td>
+      <td style="color: var(--text);">${row.mtbf}</td>
+      <td style="color: var(--text);">${row.start_stop_count}</td>
+      <td style="color: var(--red);">${row.fault_count}</td>
+      <td style="color: var(--text);">${row.run_hours} hrs</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const totalPages = Math.ceil(allMotorRows.length / rowsPerPage);
+  document.getElementById('pageInfo').textContent = `Page ${page} of ${totalPages || 1}`;
+  document.getElementById('prevPage').disabled = page === 1;
+  document.getElementById('nextPage').disabled = page >= totalPages;
+}
+
+async function loadMotorData() {
+  const startDate = document.getElementById('startDate').value;
+  const endDate   = document.getElementById('endDate').value;
+
+  if (!startDate || !endDate) {
+    alert('Please select both dates');
+    return;
+  }
+
+  document.getElementById('paretoLoading').style.display = 'flex';
+  document.getElementById('tableLoading').style.display = 'block';
+
+  try {
+    const res = await fetch('/motor-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start_date: startDate, end_date: endDate })
+    });
+
+    const data = await res.json();
+
+    if (data.error) {
+      alert('Error: ' + data.error);
+      return;
+    }
+
+    renderPareto(
+      data.pareto.labels,
+      data.pareto.counts,
+      data.pareto.cumulative
+    );
+
+    allMotorRows = data.utilization.map((row, index) => ({
+      sr_no: index + 1,
+      motor: row.motor,
+      util_pct: row.util_pct,
+      util_color: row.util_pct >= 85 ? 'var(--green)' : (row.util_pct >= 70 ? '#fbbf24' : 'var(--red)'),
+      mtbf: row.mtbf,
+      start_stop_count: row.start_stop_count,
+      fault_count: row.fault_count,
+      run_hours: row.run_hours
+    }));
+
+    currentPage = 1;
+    renderTablePage(currentPage);
+
+  } catch (err) {
+    console.error(err);
+    alert('Failed to load motor data');
+  } finally {
+    document.getElementById('paretoLoading').style.display = 'none';
+    document.getElementById('tableLoading').style.display = 'none';
+  }
+}
+
+document.getElementById('prevPage').addEventListener('click', () => {
+  if (currentPage > 1) {
+    currentPage--;
+    renderTablePage(currentPage);
+  }
+});
+
+document.getElementById('nextPage').addEventListener('click', () => {
+  const totalPages = Math.ceil(allMotorRows.length / rowsPerPage);
+  if (currentPage < totalPages) {
+    currentPage++;
+    renderTablePage(currentPage);
+  }
+});
+
+document.getElementById('applyFilter').addEventListener('click', loadMotorData);
+
+document.addEventListener('DOMContentLoaded', () => {
+  const today = new Date().toISOString().split('T')[0];
+  const last7 = new Date();
+  last7.setDate(last7.getDate() - 7);
+  document.getElementById('startDate').value = last7.toISOString().split('T')[0];
+  document.getElementById('endDate').value = today;
+  
+  loadMotorData();
+});
+</script>
+{% endblock %}
